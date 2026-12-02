@@ -1,0 +1,531 @@
+
+-- ==========================================
+-- SUBWAY RUSH 3D - COMPLETE SERVER V2
+-- ServerScriptService > SubwayServer
+-- ==========================================
+
+local Players = game:GetService("Players")
+
+local TRACK_LENGTH = 100
+local LANES = {-8, 0, 8}
+local LOAD_AHEAD = 300
+local CLEAN_BEHIND = 300
+
+local chunks = {}
+local nextChunk = 0
+
+-- ==========================================
+-- PART ERSTELLEN
+-- ==========================================
+
+local function makePart(parent, name, size, position, color, material)
+	local p = Instance.new("Part")
+	p.Name = name
+	p.Size = size
+	p.Position = position
+	p.Anchored = true
+	p.Color = color
+	p.Material = material or Enum.Material.Concrete
+	p.TopSurface = Enum.SurfaceType.Smooth
+	p.BottomSurface = Enum.SurfaceType.Smooth
+	p.Parent = parent
+	return p
+end
+
+-- ==========================================
+-- SPIELERWERTE
+-- ==========================================
+
+local function setupPlayer(player)
+	if player:FindFirstChild("leaderstats") then return end
+
+	local stats = Instance.new("Folder")
+	stats.Name = "leaderstats"
+	stats.Parent = player
+
+	local coins = Instance.new("IntValue")
+	coins.Name = "Coins"
+	coins.Value = 0
+	coins.Parent = stats
+
+	local distance = Instance.new("IntValue")
+	distance.Name = "Distance"
+	distance.Value = 0
+	distance.Parent = stats
+end
+
+Players.PlayerAdded:Connect(setupPlayer)
+
+for _, player in ipairs(Players:GetPlayers()) do
+	setupPlayer(player)
+end
+
+-- ==========================================
+-- MÜNZEN
+-- ==========================================
+
+local function createCoin(parent, x, z)
+
+	local coin = Instance.new("Part")
+	coin.Name = "Coin"
+	coin.Shape = Enum.PartType.Cylinder
+	coin.Size = Vector3.new(0.35, 2, 2)
+	coin.Position = Vector3.new(x, 3.5, z)
+	coin.Orientation = Vector3.new(0, 0, 90)
+	coin.Anchored = true
+	coin.CanCollide = false
+	coin.CanTouch = true
+	coin.Color = Color3.fromRGB(255, 205, 20)
+	coin.Material = Enum.Material.Neon
+	coin.Parent = parent
+
+	local collected = false
+
+	coin.Touched:Connect(function(hit)
+		if collected then return end
+
+		local character = hit:FindFirstAncestorOfClass("Model")
+		local player = character and Players:GetPlayerFromCharacter(character)
+
+		if not player then return end
+
+		local stats = player:FindFirstChild("leaderstats")
+		local value = stats and stats:FindFirstChild("Coins")
+
+		if value then
+			collected = true
+			value.Value += 1
+			coin:Destroy()
+		end
+	end)
+end
+
+-- ==========================================
+-- 3D HINDERNISSE
+-- ==========================================
+
+local function createObstacle(parent, lane, z)
+
+	local x = LANES[lane]
+	local choice = math.random(1, 4)
+
+	local model = Instance.new("Model")
+	model.Name = "ObstacleModel"
+	model.Parent = parent
+
+	local function part(name, size, pos, color, material)
+		local p = Instance.new("Part")
+		p.Name = name
+		p.Size = size
+		p.Position = pos
+		p.Anchored = true
+		p.CanCollide = false
+		p.CanTouch = false
+		p.Color = color
+		p.Material = material or Enum.Material.Metal
+		p.Parent = model
+		return p
+	end
+
+	local hitbox
+
+	-- ======================================
+	-- 1. REALISTISCHER U-BAHN-ZUG
+	-- ======================================
+
+	if choice == 1 then
+
+		-- Hauptkörper
+		part("TrainBody",
+			Vector3.new(7, 10, 30),
+			Vector3.new(x, 6, z),
+			Color3.fromRGB(195, 25, 35),
+			Enum.Material.Metal)
+
+		-- Unterer Rahmen
+		part("UnderFrame",
+			Vector3.new(6.8, 1.2, 28),
+			Vector3.new(x, 1.2, z),
+			Color3.fromRGB(35, 40, 48))
+
+		-- Dach
+		part("TrainRoof",
+			Vector3.new(7.2, 0.5, 29),
+			Vector3.new(x, 11.2, z),
+			Color3.fromRGB(65, 70, 78))
+
+		-- Dachausrüstung
+		part("RoofEquipment",
+			Vector3.new(3, 0.6, 8),
+			Vector3.new(x, 11.7, z + 4),
+			Color3.fromRGB(40, 45, 50))
+
+		-- Frontscheibe
+		part("FrontWindshield",
+			Vector3.new(5.5, 3.2, 0.18),
+			Vector3.new(x, 8.3, z - 15.1),
+			Color3.fromRGB(15, 45, 75),
+			Enum.Material.Glass)
+
+		-- Frontblende
+		part("FrontPanel",
+			Vector3.new(5.8, 1.2, 0.2),
+			Vector3.new(x, 10.5, z - 15.15),
+			Color3.fromRGB(225, 225, 230))
+
+		-- Zielanzeige
+		part("DestinationDisplay",
+			Vector3.new(3.5, 0.7, 0.2),
+			Vector3.new(x, 10.5, z - 15.3),
+			Color3.fromRGB(15, 20, 25))
+
+		part("DisplayLight",
+			Vector3.new(2.8, 0.3, 0.1),
+			Vector3.new(x, 10.5, z - 15.45),
+			Color3.fromRGB(255, 190, 45),
+			Enum.Material.Neon)
+
+		-- Scheinwerfer
+		for _, side in ipairs({-1, 1}) do
+
+			local lightPart = part("Headlight",
+				Vector3.new(0.9, 0.9, 0.25),
+				Vector3.new(x + side * 2.5, 2.2, z - 15.2),
+				Color3.fromRGB(255, 245, 180),
+				Enum.Material.Neon)
+
+			local light = Instance.new("PointLight")
+			light.Color = Color3.fromRGB(255, 240, 190)
+			light.Brightness = 1.5
+			light.Range = 14
+			light.Parent = lightPart
+		end
+
+		-- Weißer Frontstreifen
+		part("FrontWhiteStripe",
+			Vector3.new(7.05, 0.35, 0.15),
+			Vector3.new(x, 1.2, z - 15.2),
+			Color3.fromRGB(245, 245, 245))
+
+		-- Seitenfenster und Türen
+		for _, side in ipairs({-1, 1}) do
+
+			for i = 1, 5 do
+				part("SideWindow",
+					Vector3.new(0.15, 2.8, 3.8),
+					Vector3.new(
+						x + side * 3.56,
+						8,
+						z - 12 + i * 4.8
+					),
+					Color3.fromRGB(20, 65, 105),
+					Enum.Material.Glass)
+			end
+
+			for _, doorZ in ipairs({-3, 7}) do
+
+				part("DoorFrame",
+					Vector3.new(0.18, 7, 3.2),
+					Vector3.new(x + side * 3.58, 4.8, z + doorZ),
+					Color3.fromRGB(220, 220, 225))
+
+				part("DoorWindow",
+					Vector3.new(0.2, 3, 2.3),
+					Vector3.new(x + side * 3.7, 7.1, z + doorZ),
+					Color3.fromRGB(25, 70, 105),
+					Enum.Material.Glass)
+
+				part("DoorDivider",
+					Vector3.new(0.22, 6.5, 0.12),
+					Vector3.new(x + side * 3.72, 4.8, z + doorZ),
+					Color3.fromRGB(55, 55, 60))
+			end
+
+			-- Seitenstreifen
+			part("SideStripe",
+				Vector3.new(0.12, 0.6, 30),
+				Vector3.new(x + side * 3.58, 2.5, z),
+				Color3.fromRGB(245, 245, 245))
+
+			-- Seitenleuchten
+			part("SideLight",
+				Vector3.new(0.15, 0.5, 1.2),
+				Vector3.new(x + side * 3.6, 1.5, z - 14),
+				Color3.fromRGB(255, 180, 50),
+				Enum.Material.Neon)
+		end
+
+		-- Fahrgestelle und Räder
+		for _, offset in ipairs({-10, 10}) do
+
+			part("Bogie",
+				Vector3.new(5.5, 0.8, 5),
+				Vector3.new(x, 0.5, z + offset),
+				Color3.fromRGB(45, 45, 50))
+
+			for _, side in ipairs({-1, 1}) do
+
+				local wheel = part("TrainWheel",
+					Vector3.new(0.8, 2, 2),
+					Vector3.new(x + side * 3, 0.7, z + offset),
+					Color3.fromRGB(25, 25, 28))
+
+				wheel.Shape = Enum.PartType.Cylinder
+				wheel.Orientation = Vector3.new(0, 0, 90)
+			end
+		end
+
+		hitbox = Instance.new("Part")
+		hitbox.Size = Vector3.new(7, 12, 32)
+		hitbox.Position = Vector3.new(x, 6, z)
+
+		-- ======================================
+		-- 2. ABSCHERUNG
+		-- ======================================
+
+	elseif choice == 2 then
+
+		for _, side in ipairs({-1, 1}) do
+			part("BarrierPost",
+				Vector3.new(0.8, 4, 0.8),
+				Vector3.new(x + side * 3, 2, z),
+				Color3.fromRGB(70, 70, 75))
+		end
+
+		part("RedBarrier",
+			Vector3.new(7, 1.2, 0.8),
+			Vector3.new(x, 2.7, z),
+			Color3.fromRGB(220, 30, 30))
+
+		for i = -2, 2 do
+			part("WhiteStripe",
+				Vector3.new(0.8, 1.2, 0.85),
+				Vector3.new(x + i * 1.3, 2.7, z),
+				Color3.fromRGB(255, 255, 255))
+		end
+
+		hitbox = Instance.new("Part")
+		hitbox.Size = Vector3.new(7, 2, 2)
+		hitbox.Position = Vector3.new(x, 1, z)
+
+		-- ======================================
+		-- 3. HOLZKISTE
+		-- ======================================
+
+	elseif choice == 3 then
+
+		part("CrateBody",
+			Vector3.new(5, 5, 5),
+			Vector3.new(x, 2.5, z),
+			Color3.fromRGB(125, 75, 35),
+			Enum.Material.Wood)
+
+		for i = -1, 1 do
+			part("WoodenBoard",
+				Vector3.new(0.6, 5.2, 5.1),
+				Vector3.new(x + i * 1.5, 2.5, z),
+				Color3.fromRGB(165, 105, 55),
+				Enum.Material.Wood)
+		end
+
+		for _, side in ipairs({-1, 1}) do
+			part("CrateSupport",
+				Vector3.new(0.5, 5.4, 0.5),
+				Vector3.new(x + side * 2.1, 2.5, z - 2.1),
+				Color3.fromRGB(75, 45, 25),
+				Enum.Material.Wood)
+		end
+
+		hitbox = Instance.new("Part")
+		hitbox.Size = Vector3.new(5, 5, 5)
+		hitbox.Position = Vector3.new(x, 2.5, z)
+
+		-- ======================================
+		-- 4. MÜLLTONNE
+		-- ======================================
+
+	else
+
+		local barrel = part("TrashBarrel",
+			Vector3.new(3, 4, 3),
+			Vector3.new(x, 2, z),
+			Color3.fromRGB(30, 100, 65),
+			Enum.Material.Metal)
+
+		barrel.Shape = Enum.PartType.Cylinder
+
+		part("BarrelLid",
+			Vector3.new(3.2, 0.4, 3.2),
+			Vector3.new(x, 4.2, z),
+			Color3.fromRGB(65, 70, 75))
+
+		part("BarrelStripe",
+			Vector3.new(3.05, 0.5, 3.05),
+			Vector3.new(x, 2.8, z),
+			Color3.fromRGB(20, 55, 40))
+
+		hitbox = Instance.new("Part")
+		hitbox.Size = Vector3.new(3, 4, 3)
+		hitbox.Position = Vector3.new(x, 2, z)
+	end
+
+	-- KOLLISIONSBOX
+	hitbox.Name = "ObstacleHitbox"
+	hitbox.Transparency = 1
+	hitbox.Anchored = true
+	hitbox.CanCollide = false
+	hitbox.CanTouch = true
+	hitbox.Parent = model
+
+	local hitPlayers = {}
+
+	hitbox.Touched:Connect(function(hit)
+
+		local character = hit:FindFirstAncestorOfClass("Model")
+		local player = character and Players:GetPlayerFromCharacter(character)
+
+		if not player or hitPlayers[player] then return end
+
+		local humanoid = character:FindFirstChildOfClass("Humanoid")
+
+		if humanoid and humanoid.Health > 0 then
+			hitPlayers[player] = true
+			humanoid.Health = 0
+		end
+	end)
+
+	return model
+end
+
+-- ==========================================
+-- BAHNSTRECKE
+-- ==========================================
+
+local function createChunk(index)
+
+	local folder = Instance.new("Folder")
+	folder.Name = "Track_" .. index
+	folder.Parent = workspace
+
+	local centerZ = -index * TRACK_LENGTH - TRACK_LENGTH / 2
+
+	-- SCHOTTERBETT
+	makePart(
+		folder,
+		"GravelGround",
+		Vector3.new(30, 2, TRACK_LENGTH),
+		Vector3.new(0, -1, centerZ),
+		Color3.fromRGB(90, 85, 78),
+		Enum.Material.Ground
+	)
+
+	-- DREI GLEISE
+	for _, laneX in ipairs(LANES) do
+
+		-- HOLZSCHWELLEN
+		for i = 1, 10 do
+			makePart(
+				folder,
+				"WoodenSleeper",
+				Vector3.new(5, 0.45, 2),
+				Vector3.new(laneX, 0.25, centerZ - 45 + i * 9),
+				Color3.fromRGB(95, 57, 34),
+				Enum.Material.Wood
+			)
+		end
+
+		-- METALLSCHIENEN
+		for _, offset in ipairs({-1.5, 1.5}) do
+			makePart(
+				folder,
+				"SteelRail",
+				Vector3.new(0.35, 0.65, TRACK_LENGTH),
+				Vector3.new(laneX + offset, 0.45, centerZ),
+				Color3.fromRGB(175, 180, 190),
+				Enum.Material.Metal
+			)
+		end
+	end
+
+	-- HINDERNISSE UND MÜNZEN
+	for i = 1, 3 do
+
+		local z = centerZ + math.random(-30, 30)
+		local lane = math.random(1, 3)
+
+		createObstacle(folder, lane, z)
+
+		local coinLane = math.random(1, 3)
+
+		for c = 1, 5 do
+			createCoin(
+				folder,
+				LANES[coinLane],
+				z - 10 - c * 5
+			)
+		end
+	end
+
+	chunks[#chunks + 1] = {
+		index = index,
+		folder = folder
+	}
+end
+
+-- ==========================================
+-- STARTSTRECKE
+-- ==========================================
+
+for i = 0, 6 do
+	createChunk(i)
+end
+
+nextChunk = 7
+
+-- ==========================================
+-- ENDLOS GENERATOR
+-- ==========================================
+
+while true do
+
+	task.wait(0.5)
+
+	local furthest = 0
+
+	for _, player in ipairs(Players:GetPlayers()) do
+
+		local character = player.Character
+		local root = character and character:FindFirstChild("HumanoidRootPart")
+
+		if root then
+
+			local progress = math.max(0, -root.Position.Z)
+			furthest = math.max(furthest, progress)
+
+			local stats = player:FindFirstChild("leaderstats")
+			local distance = stats and stats:FindFirstChild("Distance")
+
+			if distance then
+				distance.Value = math.floor(progress)
+			end
+		end
+	end
+
+	-- NEUE STRECKE
+	while nextChunk * TRACK_LENGTH < furthest + LOAD_AHEAD do
+		createChunk(nextChunk)
+		nextChunk += 1
+	end
+
+	-- ALTE STRECKE ENTFERNEN
+	for i = #chunks, 1, -1 do
+
+		local chunkEnd = (chunks[i].index + 1) * TRACK_LENGTH
+
+		if chunkEnd < furthest - CLEAN_BEHIND then
+			chunks[i].folder:Destroy()
+			table.remove(chunks, i)
+		end
+	end
+end
+
